@@ -381,12 +381,15 @@ function buildGroups() {
       box.addEventListener("change", () => {
         const sw = g.switch;
         if (sw.id === "sanitize") {
-          // on: the level picked, else the default (exposed), unless config.toml turns it off;
-          // off: --sanitize none (the default is sanitized)
+          // off: --sanitize none; on: the level picked, else the defaults' level, else exposed
           const prev = S.values.sanitize;
-          const cfgOff = ST && ST.origins && ST.origins.sanitize && !String(ST.origins.sanitize).startsWith("--");
-          if (box.checked) setValue("sanitize", prev && prev !== "none" ? prev : cfgOff ? "exposed" : null);
-          else setValue("sanitize", "none");
+          if (!box.checked) setValue("sanitize", "none");
+          else if (prev && prev !== "none") setValue("sanitize", prev);
+          else {
+            delete S.values.sanitize;
+            syncOptions();
+            refreshState().then(() => { if (ST && ST.switches && !ST.switches.sanitize) setValue("sanitize", "exposed"); });
+          }
         } else {
           const kill = new Set(sideNames(sw.id));
           setHideList(hideList().filter((x) => !kill.has(canonName(x))));
@@ -687,13 +690,101 @@ function buildExportOptions() {
 const cmdCode = h("code");
 const cmdErr = h("div", { class: "cmderr err", role: "alert" });
 const copyBtn = h("button", { class: "btn" }, "Copy");
+const defBtn = h("button", { class: "btn quiet", "aria-expanded": "false", title: "Program defaults: save these settings as the defaults, or load defaults" }, "Defaults");
+const defPop = h("div", { class: "defpop", hidden: true, role: "dialog", "aria-label": "Program defaults" });
+let defInfo = null;
 const logBtn = h("button", { class: "btn quiet", "aria-pressed": "false" }, "Log");
 const runBtn = h("button", { class: "btn primary" }, "Export STEP");
 const logEl = h("div", { class: "log", "aria-live": "polite" });
 const doneEl = h("div", { class: "done" });
 cmdEl.append(cmdErr, logEl, doneEl, h("div", { class: "cmdrow" },
   h("div", { class: "cmdline", title: "The command line of these settings: the Export button runs it" }, h("span", { class: "ps" }, windows ? ">" : "$"), cmdCode),
-  copyBtn, logBtn, runBtn));
+  h("div", { class: "defwrap" }, defBtn, defPop), copyBtn, logBtn, runBtn));
+
+// Program defaults: the settings every run starts from, one file for the GUI and one for the
+// command line (pcbfab2step defaults). Saving writes what the GUI shows now; loading starts over from a file.
+function defaultsNow() { return S.values.defaults || "gui"; }
+async function defaultsCall(body) {
+  const r = await api("api/defaults", { values: S.values, ...body });
+  if (r.error) throw new Error(r.error);
+  if (r.info) defInfo = r.info;
+  return r;
+}
+function renderDefaults(msg = "") {
+  const info = defInfo || {};
+  const useSel = (prof) => {
+    const other = prof === "gui" ? "cli" : "gui";
+    const sel = h("select", { "aria-label": `${prof} defaults file` },
+      h("option", { value: prof }, "its own file"), h("option", { value: other }, prof === "gui" ? "the command line's file" : "the GUI's file"));
+    sel.value = (info[prof] && info[prof].use) || prof;
+    sel.addEventListener("change", async () => {
+      try { await defaultsCall({ action: "use", profile: prof, use: sel.value }); renderDefaults(`${prof === "gui" ? "The GUI" : "The command line"} now uses ${sel.value === prof ? "its own" : "the other"} file.`); refreshState(); }
+      catch (e) { renderDefaults(e.message); }
+    });
+    return sel;
+  };
+  const fileIn = h("input", { type: "text", placeholder: "a .toml file", value: defPop.dataset.file || "", spellcheck: "false" });
+  fileIn.addEventListener("input", () => (defPop.dataset.file = fileIn.value));
+  const act = (label, fn, title) => {
+    const b = h("button", { class: "btn", title }, label);
+    b.addEventListener("click", async () => {
+      try { renderDefaults(await fn()); } catch (e) { renderDefaults(e.message); }
+    });
+    return b;
+  };
+  const filePath = async (mode) => {
+    let p = fileIn.value.trim();
+    if (!p && inApp) p = ((await pick(mode, "", ["Settings (*.toml)"])) || [])[0] || "";
+    if (!p) throw new Error("Give a file: type its path, or Browse.");
+    defPop.dataset.file = p;
+    return p;
+  };
+  const browse = h("button", { class: "btn quiet" }, "Browse");
+  browse.addEventListener("click", async () => {
+    const p = ((await pick("file", fileIn.value, ["Settings (*.toml)"])) || [])[0];
+    if (p) { defPop.dataset.file = p; renderDefaults(); }
+  });
+  const using = defaultsNow();
+  const keep = () => { for (const k of Object.keys(S.values)) if (k !== "defaults") delete S.values[k]; };
+  defPop.replaceChildren(
+    h("h3", {}, "Program defaults"),
+    h("p", { class: "note" }, `These settings start from ${using === "gui" ? "the GUI's defaults" : using === "cli" ? "the command line's defaults" : using === "none" ? "the built-in defaults" : using}. Saving writes what the GUI shows now.`),
+    h("div", { class: "defgrid" },
+      h("span", {}, "GUI"), h("code", { title: info.gui ? info.gui.path : "" }, info.gui ? info.gui.path : ""), useSel("gui"),
+      h("span", {}, "Command line"), h("code", { title: info.cli ? info.cli.path : "" }, info.cli ? info.cli.path : ""), useSel("cli")),
+    h("div", { class: "defrow" }, h("b", {}, "Save as"),
+      act("GUI defaults", async () => {
+        const r = await defaultsCall({ action: "save", target: "gui" });
+        if (using === "gui") keep();                 // they are the defaults now
+        delete S.values.defaults; syncOptions(); refreshState();
+        return `Saved: ${r.path}`;
+      }, "These settings become what the GUI starts with"),
+      act("command line defaults", async () => `Saved: ${(await defaultsCall({ action: "save", target: "cli" })).path}`,
+        "These settings become what pcbfab2step starts with on the command line"),
+      act("file", async () => `Saved: ${(await defaultsCall({ action: "save", target: "file", path: await filePath("save") })).path}`,
+        "Write these settings to a .toml file (load it later, or pass it as --defaults FILE)")),
+    h("div", { class: "defrow" }, h("b", {}, "Load"),
+      act("GUI defaults", async () => { await defaultsCall({ action: "load", target: "gui" }); S.values = {}; syncOptions(); renderLayers(); refreshState(); return "Back to the GUI's defaults: your changes are cleared."; },
+        "Start over from the GUI's defaults file"),
+      act("command line defaults", async () => { await defaultsCall({ action: "load", target: "cli" }); S.values = { defaults: "cli" }; syncOptions(); renderLayers(); refreshState(); return "Now on the command line's defaults (--defaults cli)."; },
+        "Start over from the command line's defaults file"),
+      act("file", async () => { const r = await defaultsCall({ action: "load", target: "file", path: await filePath("file") }); S.values = r.values; syncOptions(); renderLayers(); refreshState(); return `Now on ${r.path} (--defaults FILE).`; },
+        "Start over from a .toml settings file")),
+    h("div", { class: "deffile" }, fileIn, browse),
+    ...(msg ? [h("p", { class: "note" }, msg)] : []));
+}
+defBtn.addEventListener("click", async () => {
+  const open = defPop.hidden;
+  defPop.hidden = !open;
+  defBtn.setAttribute("aria-expanded", String(open));
+  if (open) {
+    try { defInfo = await api("api/defaults"); } catch (e) { /* shown below */ }
+    renderDefaults();
+  }
+});
+document.addEventListener("click", (e) => {
+  if (!defPop.hidden && !defPop.contains(e.target) && e.target !== defBtn) { defPop.hidden = true; defBtn.setAttribute("aria-expanded", "false"); }
+});
 
 copyBtn.addEventListener("click", async () => {
   const text = cmdCode.textContent;

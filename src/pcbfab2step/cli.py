@@ -39,7 +39,8 @@ USAGE = """
   pcbfab2step gui [INPUT ...] [options]                     the same in a window
   pcbfab2step info [INPUT ...]                              what was found, stackup, holes, targets
   pcbfab2step init [FOLDER]                                 config.toml with every setting
-  pcbfab2step settings                                      every setting and its default"""
+  pcbfab2step settings                                      every setting and its default
+  pcbfab2step defaults [cli|gui] [--use cli|gui]            the program defaults files (made on first use)"""
 
 DESCRIPTION = """\
 PCB fab data (ODB++, IPC-2581, NC drill, the ECAD's STEP) to a coloured STEP
@@ -48,7 +49,7 @@ PCBFab2Step/ in the folder given (or in the folder of the file given)."""
 
 EPILOG = """examples:
   pcbfab2step FAB                                       FAB/PCBFab2Step/<board>.step
-  pcbfab2step FAB --sanitize none                       every layer as designed (default: exposed)
+  pcbfab2step FAB --sanitize                            inner layers merged, only exposed copper
   pcbfab2step FAB --show paste --color mask=black
   pcbfab2step FAB --export stencil-bot:step --thickness stencil=4mil --aperture-offset -1mil
   pcbfab2step FAB --export paste-bot:dxf --no-outline
@@ -142,11 +143,14 @@ def build_parser() -> argparse.ArgumentParser:
                         "drill, step, e.g. ipc+drill+step (default: all, ODB++ before IPC-2581)")
     s.add_argument("--config", metavar="FILE", help="settings file (default: config.toml in the folder given)")
     s.add_argument("--no-config", action="store_true", help="ignore config.toml")
+    s.add_argument("--defaults", metavar="WHICH", default=None,
+                   help="program defaults: cli (the command line's, the default), gui (the GUI's), none, or a "
+                        ".toml file; 'pcbfab2step defaults' shows where they are")
 
     m = p.add_argument_group("board model (the default output)")
     m.add_argument("--sanitize", nargs="?", const="exposed", choices=["none", "outer", "exposed", "pads-planes", "pads"],
                    metavar="LEVEL",
-                   help="hide design detail (default: exposed): none (every layer as designed), outer (inner "
+                   help="hide design detail (a bare --sanitize: exposed): none (every layer as designed), outer (inner "
                         "layers merged into one core, vias not drilled), exposed (also outer copper cut to pads "
                         "and what the solder mask leaves open), pads-planes (outer copper: pads and planes, no "
                         "traces), pads (outer copper: pads only)")
@@ -440,6 +444,27 @@ def init(argv: List[str]) -> int:
     return 0
 
 
+def defaults_cmd(argv: List[str]) -> int:
+    """Where the program defaults are, which file each side uses; --use points
+    one side at its own file or at the other's."""
+    from . import defaults as D
+    p = argparse.ArgumentParser(prog="pcbfab2step defaults",
+                                description="The program defaults: config.toml settings for every run of the "
+                                            "command line (defaults-cli.toml) or of the GUI (defaults-gui.toml).")
+    p.add_argument("profile", nargs="?", choices=D.PROFILES, help="the file to show or change")
+    p.add_argument("--use", choices=D.PROFILES, help="let this side use its own file (same name) or the other's")
+    a = p.parse_args(argv)
+    if a.use:
+        if not a.profile:
+            raise SystemExit("pcbfab2step defaults: --use needs cli or gui first")
+        D.set_use(a.profile, a.use)
+    for prof in ([a.profile] if a.profile else list(D.PROFILES)):
+        path = D.ensure(prof) or D.path_of(prof) + " (cannot be written)"
+        use = D.use_of(prof)
+        print(f"{prof:4s} {path}" + (f"  (uses the {use} file)" if use != prof else ""))
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "gui":
@@ -450,6 +475,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if argv and argv[0] == "settings":
         sys.stdout.write(config_template(__version__))
         return 0
+    if argv and argv[0] == "defaults":
+        return defaults_cmd(argv[1:])
     mode = "model"
     if argv and argv[0] == "info":
         mode, argv = "info", argv[1:]

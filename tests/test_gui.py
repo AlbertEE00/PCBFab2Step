@@ -45,7 +45,7 @@ def test_argv_round_trip(export):
 
 
 def test_sanitize_off_over_config():
-    assert O.build_argv(["FAB"], None, {"sanitize": "none"}) == ["FAB", "--sanitize", "none"]
+    assert O.build_argv(["FAB"], None, {"sanitize": "none"}) == ["FAB", "--sanitize", "none", "--defaults", "gui"]
     assert O.parse_argv(["FAB", "--sanitize", "none"])["values"] == {"sanitize": "none"}
     assert O.parse_argv(["FAB", "--set", "model.sanitize=none"])["values"] == {"sanitize": "none"}
 
@@ -95,7 +95,7 @@ def test_state_scene_and_run(gui, ipc_file, tmp_path):
     req = dict(inputs=[ipc_file], output=None, values={"paste": True, "mask_color": "black"})
     status, st = _call(gui, "POST", "/api/state", req)
     assert st["error"] is None and st["sources"]["primary"] == "ipc"
-    assert st["argv"] == [ipc_file, "--show", "paste", "--color", "mask=black"]
+    assert st["argv"] == [ipc_file, "--show", "paste", "--color", "mask=black", "--defaults", "gui"]
     assert st["colors"]["mask"] == [0.0, 0.0, 0.0] or max(st["colors"]["mask"]) < 0.2
     assert st["hidden"] == [] and st["output"].endswith(".step")
 
@@ -158,3 +158,32 @@ def test_standalone_page(ipc_file):
     assert page.startswith("<!DOCTYPE html>") and "type='importmap'" in page
     assert '"three":"data:text/javascript;base64,' in page and "window.PCB_SCENE" in page
     assert "</script>" not in json.dumps(man)                      # nothing closes the script early
+
+
+@pytest.mark.real_defaults
+def test_save_and_load_defaults(gui, ipc_file, tmp_path):
+    """Defaults > Save as GUI defaults: the GUI's settings (its defaults plus
+    what it changes) become the GUI's defaults file; Save to file and Load
+    file; the command line can be pointed at the GUI's file."""
+    from pcbfab2step import defaults as D
+    info = _call(gui, "GET", "/api/defaults")[1]
+    assert info["gui"]["path"].endswith("defaults-gui.toml") and info["cli"]["use"] == "cli"
+    vals = {"sanitize": "pads", "mask_color": "black", "hide_bodies": "silk-bot"}
+    r = _call(gui, "POST", "/api/defaults", dict(action="save", target="gui", values=vals))[1]
+    assert r["ok"] and r["path"] == info["gui"]["path"]
+    saved = D.values_of(D.read("gui")[0])
+    assert saved["model"]["sanitize"] == "pads" and saved["model"]["hide"] == ["silk-bot"]
+    assert saved["silkscreen"]["body"] == "surface"                    # kept from the old defaults
+    assert saved["soldermask"]["color"] == "black"
+    st = _call(gui, "POST", "/api/state", dict(inputs=[ipc_file], output=None, values={}))[1]
+    assert st["effective"]["sanitize"] == "pads"                       # the GUI now starts there
+    f = tmp_path / "mine.toml"
+    r = _call(gui, "POST", "/api/defaults", dict(action="save", target="file", path=str(f), values={"sanitize": "outer"}))[1]
+    assert r["ok"] and D.values_of(D.load(str(f))[0])["model"]["sanitize"] == "outer"
+    r = _call(gui, "POST", "/api/defaults", dict(action="load", target="file", path=str(f)))[1]
+    assert r["values"] == {"defaults": str(f)}
+    st = _call(gui, "POST", "/api/state", dict(inputs=[ipc_file], output=None, values=r["values"]))[1]
+    assert st["effective"]["sanitize"] == "outer" and "--defaults" in st["argv"]
+    r = _call(gui, "POST", "/api/defaults", dict(action="use", profile="cli", use="gui"))[1]
+    assert r["info"]["cli"]["use"] == "gui"
+    assert _call(gui, "POST", "/api/defaults", dict(action="load", target="file", path=str(tmp_path / "x.toml")))[1]["error"]
