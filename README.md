@@ -147,7 +147,7 @@ any of them (`--set finish.type=ENIG`, `--set backdrill.stub=0.05`,
 | `--color ITEM=COLOR` | `board`, `copper`, `mask`, `silk`, `finish`, `plating`, `fill`, `cap`, `paste`; a name, `#RRGGBB` or `R,G,B` | `[soldermask] color`, ... |
 | `--show LIST`, `--hide LIST` | model layers: `mask`, `silk`, `finish`, `paste` (off by default), `components` | `enabled` keys, `[model] components` |
 | `--mesh LIST` | bodies written into the STEP as triangle meshes (AP242): names as for `--hide`, or `all` | `[model] mesh` |
-| `--sanitize [LEVEL]` | `none`, `outer`, `exposed` (default), `planes`, `pads` | `[model] sanitize` |
+| `--sanitize [LEVEL]` | `none`, `outer`, `exposed` (default), `pads-planes`, `pads` | `[model] sanitize` |
 | `--vias RULE` | IPC-4761 rule, `none`, `undrilled`, `drilled` | `[vias]` |
 | `--counterhole[-top\|-bottom] SPEC` | counterhole type, angle, depth | `[counterholes]` |
 | `--invert` | export the rest of the outline instead of the layer | |
@@ -255,7 +255,7 @@ from outside. `--sanitize LEVEL` (or `[model] sanitize`) picks the level,
 - `exposed` (the default): also the outer copper is cut to the pads plus the
   copper the solder mask leaves open; a side without solder mask keeps all
   its copper.
-- `planes`: the outer copper is the pads and the planes (pours, regions,
+- `pads-planes`: the outer copper is the pads and the planes (pours, regions,
   polygons: ODB++ surface features, IPC-2581 contours), without traces.
 - `pads`: the outer copper is pads only.
 
@@ -572,7 +572,7 @@ The version continues the single-file `odb2step` (1.0.0 to 1.1.0, ODB++ only).
 
 - 2.6.0: new defaults: the model is sanitized (`exposed`; `--sanitize none`
   for the full model), the silkscreen is a surface simplified by 5 um.
-  `--sanitize planes`: outer copper as pads and planes, no traces.
+  `--sanitize pads-planes`: outer copper as pads and planes, no traces.
 - 2.5.0: `--mesh` and `[model] mesh`: bodies written into the STEP as
   triangle meshes (AP242). A cut that ends inside a layer (back drill, the
   drill under a countersink, a counterbore floor) is a blind hole in that

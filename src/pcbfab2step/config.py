@@ -97,10 +97,10 @@ SCHEMA = [
      "e.g. \"ipc+drill+step\" (auto: all found, ODB++ before IPC-2581)"),
     ("sources", "odb_step", "odb_step", "str", None, "default", "ODB++ step to convert (default: pcb)"),
 
-    ("model", "sanitize", "sanitize", ("none", "outer", "exposed", "planes", "pads"), "exposed", "exposed",
+    ("model", "sanitize", "sanitize", ("none", "outer", "exposed", "pads-planes", "pads"), "exposed", "exposed",
      "hide design detail: none (every layer as designed), outer (inner layers merged into one core, vias not "
      "drilled), exposed (also the outer copper cut to the pads and the copper the solder mask leaves open), "
-     "planes (outer copper: pads and planes, no traces), pads (outer copper: pads only)"),
+     "pads-planes (outer copper: pads and planes, no traces), pads (outer copper: pads only)"),
     ("model", "components", "components", "bool", True, True,
      "add the components of the ECAD STEP export when one is found"),
     ("model", "hide", "hide_bodies", "list", [], [],

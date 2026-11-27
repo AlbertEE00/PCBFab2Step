@@ -357,7 +357,7 @@ class Model:
 
     def copper_image(self, L: Layer):
         """Copper image; on the outer layers with --sanitize: pads alone (pads),
-        pads and planes without traces (planes), pads and the copper the mask
+        pads and planes without traces (pads-planes), pads and the copper the mask
         leaves open (exposed); the pads of undrilled vias left out."""
         st = self.stk.stack
         mode = getattr(self.opts, "outer_copper", "all")

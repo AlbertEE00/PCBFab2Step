@@ -381,8 +381,12 @@ function buildGroups() {
       box.addEventListener("change", () => {
         const sw = g.switch;
         if (sw.id === "sanitize") {
-          if (box.checked) setValue("sanitize", S.values.sanitize && S.values.sanitize !== "none" ? S.values.sanitize : "exposed");
-          else setValue("sanitize", ST && ST.origins && ST.origins.sanitize && !String(ST.origins.sanitize).startsWith("--") ? "none" : null);
+          // on: the level picked, else the default (exposed), unless config.toml turns it off;
+          // off: --sanitize none (the default is sanitized)
+          const prev = S.values.sanitize;
+          const cfgOff = ST && ST.origins && ST.origins.sanitize && !String(ST.origins.sanitize).startsWith("--");
+          if (box.checked) setValue("sanitize", prev && prev !== "none" ? prev : cfgOff ? "exposed" : null);
+          else setValue("sanitize", "none");
         } else {
           const kill = new Set(sideNames(sw.id));
           setHideList(hideList().filter((x) => !kill.has(canonName(x))));

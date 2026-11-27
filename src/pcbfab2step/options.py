@@ -106,7 +106,7 @@ def _gui_type(attr: str):
         return FLAGS[attr][0], FLAGS[attr][3]
     sec, key, kind, builtin, tmpl, help_ = SETTING[attr]
     if attr == "sanitize":
-        return "choice", ("outer", "exposed", "planes", "pads")
+        return "choice", ("outer", "exposed", "pads-planes", "pads")
     if attr in SHOW:
         return "switch", ()
     if kind == "bool":
@@ -149,7 +149,7 @@ def flag_hint(attr: str) -> str:
         return f"--show {attr} / --hide {attr}"
     if attr in COUNTERHOLE_FLAG:
         return f"{COUNTERHOLE_FLAG[attr]} type=bore|sink,angle=DEG,depth=SIZE"
-    hints = {"sanitize": "--sanitize none|outer|exposed|planes|pads", "use_sources": "--sources LIST", "config": "--config FILE",
+    hints = {"sanitize": "--sanitize none|outer|exposed|pads-planes|pads", "use_sources": "--sources LIST", "config": "--config FILE",
              "format": "--format step|glb|gltf|obj|fbx|stl|ply|3mf",
              "hide_bodies": "--hide silk-bot,solder-top,copper-2,components-top,U1,...",
              "mesh_bodies": "--mesh silk,solder-top,components-bot,...",
