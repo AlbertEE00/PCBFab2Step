@@ -111,6 +111,40 @@ def test_default_output_folder(tmp_path, ipc_file):
     assert any(n.endswith("_sanitized-exposed.step") for n in os.listdir(tmp_path / "in" / OUTPUT_DIR))
 
 
+@pytest.mark.real_defaults
+def test_sanitized_by_default(tmp_path, ipc_file):
+    """The shipped default is the sanitized model (exposed); --sanitize none
+    gives every layer as designed."""
+    pytest.importorskip("OCP")
+    (tmp_path / "in").mkdir()
+    src = tmp_path / "in" / "board.cvg"
+    shutil.copy(ipc_file, src)
+    assert main([str(src), "-q"]) == 0
+    assert main([str(src), "-q", "--sanitize", "none"]) == 0
+    names = os.listdir(tmp_path / "in" / OUTPUT_DIR)
+    assert any(n.endswith("_sanitized-exposed.step") for n in names)
+    assert any(n.endswith(".step") and "sanitized" not in n for n in names)
+
+
+def test_sanitize_planes(ipc_file):
+    """--sanitize planes: the outer copper keeps its pads and planes (regions,
+    pours) and loses its traces."""
+    from pcbfab2step import cli
+    from pcbfab2step.pipeline import Job, Session
+
+    def outer(level):
+        m = Job(cli.build_parser().parse_args([ipc_file, "-q", "--sanitize", level]), "model", Session()).prepare()
+        L = m.stk.top_cu
+        return m.copper_image(L), m.image(L), L
+    planes, full, L = outer("planes")
+    pads, _, _ = outer("pads")
+    assert L.planes_fn is not None
+    plane = L.planes_fn()
+    assert not plane.is_empty
+    assert planes.area == pytest.approx(pads.union(plane).intersection(full).area, rel=1e-6)
+    assert pads.area < planes.area <= full.area + 1e-9
+
+
 def test_one_output_per_call(ipc_file):
     with pytest.raises(SystemExit, match="acts on the board model"):
         main([ipc_file, "--export", "outline:dxf", "--show", "paste", "-q"])

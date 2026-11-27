@@ -242,3 +242,18 @@ def opts():
     o = resolve(SimpleNamespace(), None)
     o.via_rules = []
     return o
+
+
+@pytest.fixture(autouse=True)
+def _unsanitized(request, monkeypatch):
+    """The model's default is sanitized (model.sanitize = exposed); the tests
+    check every layer as designed unless marked real_defaults."""
+    if request.node.get_closest_marker("real_defaults"):
+        return
+    from pcbfab2step import config
+    schema = [(s, k, a, kd, ("none" if a == "sanitize" else b), t, c) for s, k, a, kd, b, t, c in config.SCHEMA]
+    monkeypatch.setattr(config, "SCHEMA", schema)
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_defaults: run with the shipped defaults (sanitized model)")

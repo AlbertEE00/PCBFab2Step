@@ -62,7 +62,7 @@ pcbfab2step settings                                      every setting and its 
 
 ```
 pcbfab2step FAB                                       FAB/PCBFab2Step/<board>.step
-pcbfab2step FAB --sanitize                            no inner layers, only exposed copper
+pcbfab2step FAB --sanitize none                       every layer as designed (default: exposed)
 pcbfab2step FAB --show paste --color mask=black
 pcbfab2step FAB --export stencil-bot:step --thickness stencil=4mil --aperture-offset -1mil
 pcbfab2step FAB --export paste-bot:dxf --no-outline
@@ -147,7 +147,7 @@ any of them (`--set finish.type=ENIG`, `--set backdrill.stub=0.05`,
 | `--color ITEM=COLOR` | `board`, `copper`, `mask`, `silk`, `finish`, `plating`, `fill`, `cap`, `paste`; a name, `#RRGGBB` or `R,G,B` | `[soldermask] color`, ... |
 | `--show LIST`, `--hide LIST` | model layers: `mask`, `silk`, `finish`, `paste` (off by default), `components` | `enabled` keys, `[model] components` |
 | `--mesh LIST` | bodies written into the STEP as triangle meshes (AP242): names as for `--hide`, or `all` | `[model] mesh` |
-| `--sanitize [LEVEL]` | `outer`, `exposed` (default), `pads` | `[model] sanitize` |
+| `--sanitize [LEVEL]` | `none`, `outer`, `exposed` (default), `planes`, `pads` | `[model] sanitize` |
 | `--vias RULE` | IPC-4761 rule, `none`, `undrilled`, `drilled` | `[vias]` |
 | `--counterhole[-top\|-bottom] SPEC` | counterhole type, angle, depth | `[counterholes]` |
 | `--invert` | export the rest of the outline instead of the layer | |
@@ -240,7 +240,9 @@ everything gave 123 MB.
 
 ### Hiding design detail
 
-`--sanitize LEVEL` keeps what can be seen from outside:
+The model is sanitized by default (`exposed`): it keeps what can be seen
+from outside. `--sanitize LEVEL` (or `[model] sanitize`) picks the level,
+`--sanitize none` gives every layer as designed:
 
 - `outer`: only the outer copper layers; the inner copper and all
   dielectrics become one core body, like Altium's STEP. Vias are not drilled
@@ -250,9 +252,11 @@ everything gave 123 MB.
   the full model), so a filled and capped back drill bore is closed as on the
   board. A cap under the mask cannot be seen and is left out. Tenting closes
   the vias' own mask openings as in the full model.
-- `exposed` (the default for a bare `--sanitize`): also the outer copper is
-  cut to the pads plus the copper the solder mask leaves open; a side without
-  solder mask keeps all its copper.
+- `exposed` (the default): also the outer copper is cut to the pads plus the
+  copper the solder mask leaves open; a side without solder mask keeps all
+  its copper.
+- `planes`: the outer copper is the pads and the planes (pours, regions,
+  polygons: ODB++ surface features, IPC-2581 contours), without traces.
 - `pads`: the outer copper is pads only.
 
 Pads come from the data: ODB++ pad features (P records, vias by
@@ -451,8 +455,8 @@ around every pad. On a dense 6-layer board the silkscreen alone was 150 of
 |---|---|---|
 | `--sanitize` | inner layers merged into one core | 236 to 108 MB |
 | `--hide silk,...` | leaves bodies out | |
-| `silkscreen.simplify` (default 0.002 mm) | drops silkscreen points closer than 2 um to the line through their neighbours | silkscreen 150 to 30 MB |
-| `--set silkscreen.body=surface` | silkscreen as its top face only | silkscreen 4x smaller again |
+| `silkscreen.simplify` (default 0.005 mm) | drops silkscreen points closer than 5 um to the line through their neighbours | silkscreen 150 to 30 MB at 2 um |
+| `silkscreen.body` (default `surface`) | silkscreen as its top face only (`solid`: a body as thick as the ink) | silkscreen 4x smaller again |
 | `--set geometry.simplify=0.002` | the same for every layer; outlines move by up to 2 um | 108 to 91 MB (sanitized) |
 
 ## Viewer and GUI
@@ -566,6 +570,9 @@ tools/
 
 The version continues the single-file `odb2step` (1.0.0 to 1.1.0, ODB++ only).
 
+- 2.6.0: new defaults: the model is sanitized (`exposed`; `--sanitize none`
+  for the full model), the silkscreen is a surface simplified by 5 um.
+  `--sanitize planes`: outer copper as pads and planes, no traces.
 - 2.5.0: `--mesh` and `[model] mesh`: bodies written into the STEP as
   triangle meshes (AP242). A cut that ends inside a layer (back drill, the
   drill under a countersink, a counterbore floor) is a blind hole in that

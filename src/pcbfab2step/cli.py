@@ -48,7 +48,7 @@ PCBFab2Step/ in the folder given (or in the folder of the file given)."""
 
 EPILOG = """examples:
   pcbfab2step FAB                                       FAB/PCBFab2Step/<board>.step
-  pcbfab2step FAB --sanitize                            no inner layers, only exposed copper
+  pcbfab2step FAB --sanitize none                       every layer as designed (default: exposed)
   pcbfab2step FAB --show paste --color mask=black
   pcbfab2step FAB --export stencil-bot:step --thickness stencil=4mil --aperture-offset -1mil
   pcbfab2step FAB --export paste-bot:dxf --no-outline
@@ -144,11 +144,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-config", action="store_true", help="ignore config.toml")
 
     m = p.add_argument_group("board model (the default output)")
-    m.add_argument("--sanitize", nargs="?", const="exposed", choices=["outer", "exposed", "pads"],
+    m.add_argument("--sanitize", nargs="?", const="exposed", choices=["none", "outer", "exposed", "planes", "pads"],
                    metavar="LEVEL",
-                   help="hide design detail: outer (inner layers merged into one core, vias not drilled), "
-                        "exposed (also outer copper cut to pads and what the solder mask leaves open; the "
-                        "default), pads (outer copper: pads only)")
+                   help="hide design detail (default: exposed): none (every layer as designed), outer (inner "
+                        "layers merged into one core, vias not drilled), exposed (also outer copper cut to pads "
+                        "and what the solder mask leaves open), planes (outer copper: pads and planes, no "
+                        "traces), pads (outer copper: pads only)")
     m.add_argument("--format", choices=["step", "glb", "gltf", "obj", "fbx", "stl", "ply", "3mf"], default=None,
                    help="the model as STEP (default) or as a mesh: glb, gltf, obj (+ mtl), fbx, stl, ply, 3mf; "
                         "an -o file name with one of these extensions does the same")
