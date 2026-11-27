@@ -106,7 +106,7 @@ def _gui_type(attr: str):
         return FLAGS[attr][0], FLAGS[attr][3]
     sec, key, kind, builtin, tmpl, help_ = SETTING[attr]
     if attr == "sanitize":
-        return "choice", ("outer", "exposed", "pads")
+        return "choice", ("outer", "exposed", "planes", "pads")
     if attr in SHOW:
         return "switch", ()
     if kind == "bool":
@@ -149,7 +149,7 @@ def flag_hint(attr: str) -> str:
         return f"--show {attr} / --hide {attr}"
     if attr in COUNTERHOLE_FLAG:
         return f"{COUNTERHOLE_FLAG[attr]} type=bore|sink,angle=DEG,depth=SIZE"
-    hints = {"sanitize": "--sanitize outer|exposed|pads", "use_sources": "--sources LIST", "config": "--config FILE",
+    hints = {"sanitize": "--sanitize none|outer|exposed|planes|pads", "use_sources": "--sources LIST", "config": "--config FILE",
              "format": "--format step|glb|gltf|obj|fbx|stl|ply|3mf",
              "hide_bodies": "--hide silk-bot,solder-top,copper-2,components-top,U1,...",
              "mesh_bodies": "--mesh silk,solder-top,components-bot,...",
@@ -176,7 +176,8 @@ def option_model() -> dict:
     for gid, title, switch, attrs in GROUPS:
         sw = None
         if switch == "sanitize":
-            sw = dict(id="sanitize", on="exposed", off=None, default=False, flag=flag_hint("sanitize"),
+            sw = dict(id="sanitize", on="exposed", off=None, default=SETTING["sanitize"][3] != "none",
+                      flag=flag_hint("sanitize"),
                       help=SETTING["sanitize"][5])
         elif switch:
             sw = dict(id=switch, on=True, off=False, default=bool(SETTING[switch][3]), flag=flag_hint(switch),
@@ -215,8 +216,6 @@ def _flags(attr: str, v, export: bool) -> List[str]:
     if attr in THICK_ITEM:
         return ["--thickness", f"{THICK_ITEM[attr]}={v}"]
     if attr == "sanitize":
-        if v == "none":                           # off, over a config.toml that turns it on
-            return ["--set", "model.sanitize=none"]
         return ["--sanitize", str(v)] if v else []
     if attr == "use_sources":
         return ["--sources", str(v)]

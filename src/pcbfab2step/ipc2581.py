@@ -595,6 +595,7 @@ class IpcReader:
                 L.mask_split_fn = (lambda nm=name: self.mask_split(nm))
             if kind == "copper":
                 L.pads_fn = (lambda vias, nm=name: self.pads_image(nm, vias))
+                L.planes_fn = (lambda nm=name: self.planes_image(nm))
             out.append(L)
         return out
 
@@ -647,6 +648,32 @@ class IpcReader:
         """The padstack pads of a copper layer: component pads, and via pads with vias."""
         g = [self.geo.placed(lp) for lp in self.pads.get(name, ()) if vias or id(lp) not in self._via_lp]
         return union_all([x for x in g if x is not None and not x.is_empty]) if g else EMPTY
+
+    def planes_image(self, name: str):
+        """The planes of a copper layer: the region features (Contour: pours,
+        polygons, fills), with the negative sets cutting them; no traces."""
+        acc = EMPTY
+        batch, pol = [], "P"
+        for lf in self.features.get(name, ()):
+            for s in lf.findall("Set"):
+                p = "N" if (s.get("polarity") or "POSITIVE").upper().startswith("NEG") else "P"
+                parts = []
+                for fe in s.findall("Features"):
+                    if p == "P" and not any(c.tag == "Contour" for c in fe):
+                        continue
+                    g = self.geo.placed(fe)
+                    if g is not None and not g.is_empty:
+                        parts.append(g)
+                if not parts:
+                    continue
+                if p != pol and batch:
+                    acc = _apply(acc, batch, pol)
+                    batch = []
+                pol = p
+                batch.extend(parts)
+        if batch:
+            acc = _apply(acc, batch, pol)
+        return acc
 
     def mask_split(self, name: str):
         """Solder mask layer: (openings of everything but the vias, [(x, y, opening)]

@@ -97,9 +97,10 @@ SCHEMA = [
      "e.g. \"ipc+drill+step\" (auto: all found, ODB++ before IPC-2581)"),
     ("sources", "odb_step", "odb_step", "str", None, "default", "ODB++ step to convert (default: pcb)"),
 
-    ("model", "sanitize", "sanitize", ("none", "outer", "exposed", "pads"), "none", "none",
-     "hide design detail: outer (inner layers merged into one core, vias not drilled), exposed (also "
-     "outer copper cut to pads and the copper the solder mask leaves open), pads (outer copper: pads only)"),
+    ("model", "sanitize", "sanitize", ("none", "outer", "exposed", "planes", "pads"), "exposed", "exposed",
+     "hide design detail: none (every layer as designed), outer (inner layers merged into one core, vias not "
+     "drilled), exposed (also the outer copper cut to the pads and the copper the solder mask leaves open), "
+     "planes (outer copper: pads and planes, no traces), pads (outer copper: pads only)"),
     ("model", "components", "components", "bool", True, True,
      "add the components of the ECAD STEP export when one is found"),
     ("model", "hide", "hide_bodies", "list", [], [],
@@ -134,10 +135,10 @@ SCHEMA = [
     ("silkscreen", "color", "silk_color", "color", "white", "white", "silkscreen colour"),
     ("silkscreen", "thickness", "silk_thickness", "mm", None, "default", "mm (default: fab data, else 0.020)"),
     ("silkscreen", "clip_to_mask", "clip_silk", "bool", True, True, "remove silkscreen over mask openings"),
-    ("silkscreen", "simplify", "silk_simplify", "mm", 0.002, 0.002,
+    ("silkscreen", "simplify", "silk_simplify", "mm", 0.005, 0.005,
      "leave out detail smaller than this from the silkscreen outline (text, logos are drawn with points a few "
      "um apart): a STEP several times smaller; 0 keeps every point"),
-    ("silkscreen", "body", "silk_body", ("solid", "surface"), "solid", "solid",
+    ("silkscreen", "body", "silk_body", ("solid", "surface"), "surface", "surface",
      "solid: a body as thick as the silkscreen; surface: only its top face (about 4x smaller STEP)"),
 
     ("finish", "enabled", "finish", "bool", True, True, "build the surface finish"),

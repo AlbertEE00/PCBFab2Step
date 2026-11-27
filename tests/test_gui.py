@@ -45,7 +45,8 @@ def test_argv_round_trip(export):
 
 
 def test_sanitize_off_over_config():
-    assert O.build_argv(["FAB"], None, {"sanitize": "none"}) == ["FAB", "--set", "model.sanitize=none"]
+    assert O.build_argv(["FAB"], None, {"sanitize": "none"}) == ["FAB", "--sanitize", "none"]
+    assert O.parse_argv(["FAB", "--sanitize", "none"])["values"] == {"sanitize": "none"}
     assert O.parse_argv(["FAB", "--set", "model.sanitize=none"])["values"] == {"sanitize": "none"}
 
 
