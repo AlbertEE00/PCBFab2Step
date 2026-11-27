@@ -112,18 +112,33 @@ def test_default_output_folder(tmp_path, ipc_file):
 
 
 @pytest.mark.real_defaults
-def test_sanitized_by_default(tmp_path, ipc_file):
-    """The shipped default is the sanitized model (exposed); --sanitize none
-    gives every layer as designed."""
-    pytest.importorskip("OCP")
-    (tmp_path / "in").mkdir()
-    src = tmp_path / "in" / "board.cvg"
-    shutil.copy(ipc_file, src)
-    assert main([str(src), "-q"]) == 0
-    assert main([str(src), "-q", "--sanitize", "none"]) == 0
-    names = os.listdir(tmp_path / "in" / OUTPUT_DIR)
-    assert any(n.endswith("_sanitized-exposed.step") for n in names)
-    assert any(n.endswith(".step") and "sanitized" not in n for n in names)
+def test_program_defaults(tmp_path, ipc_file, capsys):
+    """The command line and the GUI start from their own defaults files, made
+    on first use: the command line unsanitized, the GUI sanitized (exposed),
+    both with the silkscreen a 5 um simplified surface. A file can hand over
+    to the other; config.toml and the command line win over them."""
+    from pcbfab2step import cli, defaults as D
+    from pcbfab2step.pipeline import Job, Session
+
+    def opts(*extra):
+        return Job(cli.build_parser().parse_args([ipc_file, "-q", *extra]), "model", Session()).opts
+    o = opts()
+    assert o.sanitize == "none" and o.silk_body == "surface" and o.silk_simplify == 0.005
+    assert o.sources["silk_body"] == "defaults-cli.toml [silkscreen] body"
+    assert os.path.isfile(D.path_of("cli")) and os.path.isfile(D.path_of("gui"))
+    assert opts("--defaults", "gui").sanitize == "exposed"
+    assert opts("--defaults", "none").silk_body == "solid"
+    assert opts("--defaults", "gui", "--sanitize", "pads").sanitize == "pads"
+    assert main(["defaults", "cli", "--use", "gui"]) == 0
+    assert "uses the gui file" in capsys.readouterr().out
+    assert opts().sanitize == "exposed"
+    main(["defaults", "cli", "--use", "cli"])
+    vals = D.values_of(D.read("cli")[0])
+    vals["model"]["sanitize"] = "outer"
+    D.write(D.path_of("cli"), "cli", vals)
+    assert opts().sanitize == "outer"
+    with pytest.raises(SystemExit, match="no such file"):
+        opts("--defaults", str(tmp_path / "nope.toml"))
 
 
 def test_sanitize_planes(ipc_file):

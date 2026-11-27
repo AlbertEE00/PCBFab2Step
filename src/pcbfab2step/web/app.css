@@ -266,6 +266,19 @@ body.dragging .drop, .drop.over { border-color: var(--gold-line); background: co
 /* ---- bottom: the command line ------------------------------------------- */
 
 .cmd { background: var(--panel); border-top: 1px solid var(--line); }
+.defwrap { position: relative; }
+.defpop { position: absolute; right: 0; bottom: calc(100% + 8px); width: min(560px, 90vw); z-index: 30;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); display: grid; gap: 10px; }
+.defpop[hidden] { display: none; }
+.defpop h3 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.defpop .note { margin: 0; color: var(--ink-3); font-size: 12px; }
+.defgrid { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; font-size: 12.5px; }
+.defgrid code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-size: 11.5px; }
+.defrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; }
+.defrow b { width: 56px; font-weight: 500; color: var(--ink-2); }
+.deffile { display: flex; gap: 6px; }
+.deffile input { flex: 1; min-width: 0; }
 .cmdrow { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; }
 .cmdline {
   flex: 1;

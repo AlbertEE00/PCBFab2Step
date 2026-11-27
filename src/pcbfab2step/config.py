@@ -97,7 +97,7 @@ SCHEMA = [
      "e.g. \"ipc+drill+step\" (auto: all found, ODB++ before IPC-2581)"),
     ("sources", "odb_step", "odb_step", "str", None, "default", "ODB++ step to convert (default: pcb)"),
 
-    ("model", "sanitize", "sanitize", ("none", "outer", "exposed", "pads-planes", "pads"), "exposed", "exposed",
+    ("model", "sanitize", "sanitize", ("none", "outer", "exposed", "pads-planes", "pads"), "none", "none",
      "hide design detail: none (every layer as designed), outer (inner layers merged into one core, vias not "
      "drilled), exposed (also the outer copper cut to the pads and the copper the solder mask leaves open), "
      "pads-planes (outer copper: pads and planes, no traces), pads (outer copper: pads only)"),
@@ -135,10 +135,10 @@ SCHEMA = [
     ("silkscreen", "color", "silk_color", "color", "white", "white", "silkscreen colour"),
     ("silkscreen", "thickness", "silk_thickness", "mm", None, "default", "mm (default: fab data, else 0.020)"),
     ("silkscreen", "clip_to_mask", "clip_silk", "bool", True, True, "remove silkscreen over mask openings"),
-    ("silkscreen", "simplify", "silk_simplify", "mm", 0.005, 0.005,
+    ("silkscreen", "simplify", "silk_simplify", "mm", 0.002, 0.002,
      "leave out detail smaller than this from the silkscreen outline (text, logos are drawn with points a few "
      "um apart): a STEP several times smaller; 0 keeps every point"),
-    ("silkscreen", "body", "silk_body", ("solid", "surface"), "surface", "surface",
+    ("silkscreen", "body", "silk_body", ("solid", "surface"), "solid", "solid",
      "solid: a body as thick as the silkscreen; surface: only its top face (about 4x smaller STEP)"),
 
     ("finish", "enabled", "finish", "bool", True, True, "build the surface finish"),
@@ -352,6 +352,7 @@ def check_config(cfg: dict, label: str) -> List[str]:
         known.setdefault(sec, set()).add(key)
     known.setdefault("stackup", set()).add("layers")
     known.setdefault("counterholes", set()).update(COUNTER_FIELDS + ("top", "bottom"))
+    known.setdefault("defaults", set()).add("use")
     out = []
     for sec, val in cfg.items():
         if sec not in known:
@@ -371,11 +372,24 @@ def check_config(cfg: dict, label: str) -> List[str]:
 # --------------------------------------------------------------------------
 
 
-def resolve(cli, cfg: Optional[dict], cfg_label: str = "config.toml") -> SimpleNamespace:
+def _deep_merge(base: dict, over: dict) -> dict:
+    out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in (base or {}).items()}
+    for k, v in (over or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def resolve(cli, cfg: Optional[dict], cfg_label: str = "config.toml", base: Optional[dict] = None,
+            base_label: str = "defaults") -> SimpleNamespace:
     """Options for the builder. 'cli' is the argparse namespace (None = not
-    given), 'cfg' the parsed config file (or None). Every value records its
-    origin in opts.sources for the report."""
+    given), 'cfg' the parsed config file (or None), 'base' the program
+    defaults file under it. Every value records its origin in opts.sources
+    for the report."""
     cfg = cfg or {}
+    base = base or {}
     o = SimpleNamespace()
     sources: Dict[str, str] = {}
     labels = getattr(cli, "_labels", {}) or {}
@@ -387,9 +401,13 @@ def resolve(cli, cfg: Optional[dict], cfg_label: str = "config.toml") -> SimpleN
             sources[attr] = flag
         else:
             cv = cfg.get(sec, {}).get(key) if isinstance(cfg.get(sec), dict) else None
+            bv = base.get(sec, {}).get(key) if isinstance(base.get(sec), dict) else None
             if not _is_default(cv) and not (kind == "list" and cv == []):
                 val = _convert(kind, cv, f"{cfg_label} [{sec}] {key}")
                 sources[attr] = f"{cfg_label} [{sec}] {key}"
+            elif not _is_default(bv) and not (kind == "list" and bv == []):
+                val = _convert(kind, bv, f"{base_label} [{sec}] {key}")
+                sources[attr] = f"{base_label} [{sec}] {key}"
             else:
                 val = builtin
                 if kind in ("color",) and builtin is not None:
@@ -400,18 +418,23 @@ def resolve(cli, cfg: Optional[dict], cfg_label: str = "config.toml") -> SimpleN
                            ("counterbore_rules", "counterholes", "counterbore_rules"),
                            ("countersink_rules", "counterholes", "countersink_rules"),
                            ("hide_bodies", "model", "hide"), ("mesh_bodies", "model", "mesh")):
-        cv = cfg.get(sec, {}).get(key) if isinstance(cfg.get(sec), dict) else None
-        lst = _convert("list", cv, key) if cv else []
+        lst = []
+        for src in (base, cfg):                       # defaults, then config.toml, then command line
+            cv = src.get(sec, {}).get(key) if isinstance(src.get(sec), dict) else None
+            lst += _convert("list", cv, key) if cv else []
         lst += list(getattr(cli, attr, None) or [])
         setattr(o, attr, lst)
     # booleans stored inverted for the builder
     o.no_mask, o.no_silk, o.no_finish, o.no_clip_silk = not o.mask, not o.silk, not o.finish, not o.clip_silk
     # per-layer thickness: config table, then command line LAYER=MM
     lt: Dict[str, float] = {}
-    tab = cfg.get("stackup", {}).get("layers", {}) if isinstance(cfg.get("stackup"), dict) else {}
-    for k, v in (tab or {}).items():
-        if not _is_default(v):
-            lt[str(k)] = _convert("mm", v, f"{cfg_label} [stackup.layers] {k}")
+    tab = {}
+    for src, lab in ((base, base_label), (cfg, cfg_label)):
+        t = src.get("stackup", {}).get("layers", {}) if isinstance(src.get("stackup"), dict) else {}
+        for k, v in (t or {}).items():
+            if not _is_default(v):
+                lt[str(k)] = _convert("mm", v, f"{lab} [stackup.layers] {k}")
+                tab[k] = v
     if lt:
         sources["layer_thickness"] = f"{cfg_label} [stackup.layers]"
     cli_lt = {}
@@ -425,7 +448,9 @@ def resolve(cli, cfg: Optional[dict], cfg_label: str = "config.toml") -> SimpleN
         sources["layer_thickness"] = "--thickness" if not tab else f"--thickness / {cfg_label}"
     o.layer_thickness = lt
     # counterholes per side
-    o.counterhole = resolve_counterholes(cli, cfg, cfg_label)
+    ch_label = cfg_label if "counterholes" in cfg or "counterholes" not in base else base_label
+    o.counterhole = resolve_counterholes(cli, _deep_merge({k: v for k, v in base.items() if k == "counterholes"}, cfg),
+                                         ch_label)
     o.sources = sources
     return o
 
@@ -480,8 +505,14 @@ def _toml_value(v) -> str:
     return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def config_template(version: str) -> str:
-    """config.toml populated with the defaults, every key commented."""
+def config_template(version: str, values: Optional[dict] = None) -> str:
+    """config.toml populated with the defaults, every key commented; values
+    ({section: {key: value}}) fills in the keys it has."""
+    values = values or {}
+
+    def val(sec, key, tmpl):
+        v = (values.get(sec) or {}).get(key) if isinstance(values.get(sec), dict) else None
+        return tmpl if v is None or isinstance(v, dict) else v
     lines = [
         f"# PCBFab2Step fab folder configuration (written by pcbfab2step {version})",
         "#",
@@ -504,23 +535,27 @@ def config_template(version: str) -> str:
             lines += [
                 "# For counterholes the fab data does not describe fully: ODB++ has no type, angle or depth;",
                 "# IPC-2581 padstacks give the type and angle, NC drill reports give the depths.",
-                _kv("type", "default", "bore (counterbore) or sink (countersink), both sides "
-                                       "(default: fab data, else bore)"),
-                _kv("angle", "default", "countersink included angle, degrees (default: fab data, else 90)"),
-                _kv("depth", "default", "counterbore depth from the outer copper, mm "
-                                        "(default: fab data, else depth_mode)"),
+                _kv("type", val(sec, "type", "default"), "bore (counterbore) or sink (countersink), both sides "
+                                                         "(default: fab data, else bore)"),
+                _kv("angle", val(sec, "angle", "default"), "countersink included angle, degrees "
+                                                           "(default: fab data, else 90)"),
+                _kv("depth", val(sec, "depth", "default"), "counterbore depth from the outer copper, mm "
+                                                           "(default: fab data, else depth_mode)"),
             ]
         for s2, key, attr, kind, builtin, tmpl, comment in SCHEMA:
             if s2 == sec:
-                lines.append(_kv(key, tmpl, comment))
+                lines.append(_kv(key, val(sec, key, tmpl), comment))
         if sec == "stackup":
             lines += ["", "[stackup.layers]".ljust(34) + "# thickness of single layers by layer name, mm",
                       '# "L2_GND" = 0.018']
+            for k, v in ((values.get("stackup") or {}).get("layers") or {}).items():
+                lines.append(f"{_toml_value(str(k))} = {_toml_value(v)}")
         if sec == "counterholes":
             for side in ("top", "bottom"):
                 lines += ["", f"[counterholes.{side}]".ljust(34) +
                           f"# the same keys for the {side} side only; they win over [counterholes]"]
-                lines += [_kv(k, "default", "") for k in COUNTER_FIELDS]
+                side_v = (values.get("counterholes") or {}).get(side) or {}
+                lines += [_kv(k, side_v.get(k, "default"), "") for k in COUNTER_FIELDS]
     return "\n".join(lines) + "\n"
 
 

@@ -280,6 +280,7 @@ def build_argv(inputs: List[str], output: Optional[str], values: Dict[str, objec
         if v is None or v == "" or (isinstance(v, (list, tuple)) and not v):
             continue
         argv += _flags(attr, v, bool(export))
+    argv += ["--defaults", str(values.get("defaults") or "gui")]      # the GUI's own program defaults
     return argv
 
 
@@ -326,6 +327,40 @@ def display_value(kind, v) -> str:
 # command line -> state
 # --------------------------------------------------------------------------
 
+def settings_of(values: Dict[str, object]) -> dict:
+    """The config.toml settings ({section: {key: value}}) a GUI state sets
+    over its defaults: what Save defaults writes."""
+    from .cli import build_parser, join_counterhole_args, settings_from_args
+    from .config import parse_counterhole_spec
+    argv = [a for a in build_argv(["X"], None, dict(values, defaults="none")) if a != "X"]
+    args = build_parser().parse_args(join_counterhole_args(["X"] + argv))
+    c = settings_from_args(args)
+    out: Dict[str, dict] = {}
+    for attr, (sec, key, kind, builtin, tmpl, help_) in SETTING.items():
+        v = getattr(c, attr, None)
+        if v is None or v == [] or attr == "output":
+            continue
+        if kind in ("mm", "float", "int") and isinstance(v, str):
+            try:
+                v = float(v) if kind != "int" else int(v)
+            except ValueError:
+                pass
+        if isinstance(v, str) and v.lower() in ("true", "false") and kind == "bool":
+            v = v.lower() == "true"
+        out.setdefault(sec, {})[key] = list(v) if isinstance(v, (list, tuple)) else v
+    for item in c.layer_thickness or []:
+        k, _, v = item.partition("=")
+        out.setdefault("stackup", {}).setdefault("layers", {})[k.strip()] = v.strip()
+    for attr, sub in (("counterhole", None), ("counterhole_top", "top"), ("counterhole_bottom", "bottom")):
+        for spec in getattr(c, attr, None) or []:
+            fields = parse_counterhole_spec(spec)
+            tgt = out.setdefault("counterholes", {})
+            if sub:
+                tgt = tgt.setdefault(sub, {})
+            tgt.update({k: v for k, v in fields.items() if v is not None})
+    return out
+
+
 def parse_argv(argv: List[str]) -> dict:
     """{inputs, output, values, export} of a command line (raises SystemExit
     with the message on a bad one, as the command line would)."""
@@ -371,5 +406,7 @@ def parse_argv(argv: List[str]) -> dict:
         values["outline"] = "with" if args.outline else "without"
     if getattr(args, "format", None):
         values["format"] = args.format
+    if getattr(args, "defaults", None) and args.defaults != "gui":
+        values["defaults"] = args.defaults
     return dict(inputs=list(args.inputs), output=args.output, values=values, export=args.export,
                 view=getattr(args, "view", None))
