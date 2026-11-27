@@ -186,7 +186,7 @@ class Job:
             parse_size_rule(spec, "countersink")
         opts.list = mode == "info"
         opts.external_only = opts.sanitize != "none"
-        opts.outer_copper = {"exposed": "exposed", "planes": "planes", "pads": "pads"}.get(opts.sanitize, "all")
+        opts.outer_copper = {"exposed": "exposed", "pads-planes": "planes", "pads": "pads"}.get(opts.sanitize, "all")
         opts.vias = cli.vias_drilled
         opts.show_bodies = list(getattr(cli, "show_bodies", []) or [])
         opts.export_outline = getattr(args, "outline", None)

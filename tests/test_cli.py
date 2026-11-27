@@ -127,7 +127,7 @@ def test_sanitized_by_default(tmp_path, ipc_file):
 
 
 def test_sanitize_planes(ipc_file):
-    """--sanitize planes: the outer copper keeps its pads and planes (regions,
+    """--sanitize pads-planes: the outer copper keeps its pads and planes (regions,
     pours) and loses its traces."""
     from pcbfab2step import cli
     from pcbfab2step.pipeline import Job, Session
@@ -136,7 +136,7 @@ def test_sanitize_planes(ipc_file):
         m = Job(cli.build_parser().parse_args([ipc_file, "-q", "--sanitize", level]), "model", Session()).prepare()
         L = m.stk.top_cu
         return m.copper_image(L), m.image(L), L
-    planes, full, L = outer("planes")
+    planes, full, L = outer("pads-planes")
     pads, _, _ = outer("pads")
     assert L.planes_fn is not None
     plane = L.planes_fn()
