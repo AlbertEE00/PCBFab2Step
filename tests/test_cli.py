@@ -111,6 +111,55 @@ def test_default_output_folder(tmp_path, ipc_file):
     assert any(n.endswith("_sanitized-exposed.step") for n in os.listdir(tmp_path / "in" / OUTPUT_DIR))
 
 
+@pytest.mark.real_defaults
+def test_program_defaults(tmp_path, ipc_file, capsys):
+    """The command line and the GUI start from their own defaults files, made
+    on first use: the command line unsanitized, the GUI sanitized (exposed),
+    both with the silkscreen a 5 um simplified surface. A file can hand over
+    to the other; config.toml and the command line win over them."""
+    from pcbfab2step import cli, defaults as D
+    from pcbfab2step.pipeline import Job, Session
+
+    def opts(*extra):
+        return Job(cli.build_parser().parse_args([ipc_file, "-q", *extra]), "model", Session()).opts
+    o = opts()
+    assert o.sanitize == "none" and o.silk_body == "surface" and o.silk_simplify == 0.005
+    assert o.sources["silk_body"] == "defaults-cli.toml [silkscreen] body"
+    assert os.path.isfile(D.path_of("cli")) and os.path.isfile(D.path_of("gui"))
+    assert opts("--defaults", "gui").sanitize == "exposed"
+    assert opts("--defaults", "none").silk_body == "solid"
+    assert opts("--defaults", "gui", "--sanitize", "pads").sanitize == "pads"
+    assert main(["defaults", "cli", "--use", "gui"]) == 0
+    assert "uses the gui file" in capsys.readouterr().out
+    assert opts().sanitize == "exposed"
+    main(["defaults", "cli", "--use", "cli"])
+    vals = D.values_of(D.read("cli")[0])
+    vals["model"]["sanitize"] = "outer"
+    D.write(D.path_of("cli"), "cli", vals)
+    assert opts().sanitize == "outer"
+    with pytest.raises(SystemExit, match="no such file"):
+        opts("--defaults", str(tmp_path / "nope.toml"))
+
+
+def test_sanitize_planes(ipc_file):
+    """--sanitize pads-planes: the outer copper keeps its pads and planes (regions,
+    pours) and loses its traces."""
+    from pcbfab2step import cli
+    from pcbfab2step.pipeline import Job, Session
+
+    def outer(level):
+        m = Job(cli.build_parser().parse_args([ipc_file, "-q", "--sanitize", level]), "model", Session()).prepare()
+        L = m.stk.top_cu
+        return m.copper_image(L), m.image(L), L
+    planes, full, L = outer("pads-planes")
+    pads, _, _ = outer("pads")
+    assert L.planes_fn is not None
+    plane = L.planes_fn()
+    assert not plane.is_empty
+    assert planes.area == pytest.approx(pads.union(plane).intersection(full).area, rel=1e-6)
+    assert pads.area < planes.area <= full.area + 1e-9
+
+
 def test_one_output_per_call(ipc_file):
     with pytest.raises(SystemExit, match="acts on the board model"):
         main([ipc_file, "--export", "outline:dxf", "--show", "paste", "-q"])

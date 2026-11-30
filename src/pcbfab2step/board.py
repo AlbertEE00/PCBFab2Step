@@ -53,6 +53,7 @@ class Layer:
     mask_split_fn: Optional[Callable[[], Optional[tuple]]] = None
     # copper layers: (include_vias) -> image of the pads only (no traces or pours)
     pads_fn: Optional[Callable[[bool], object]] = None
+    planes_fn: Optional[Callable[[], object]] = None    # copper planes and regions, no traces
     implicit: bool = False
     # set by the builder
     side: str = ""

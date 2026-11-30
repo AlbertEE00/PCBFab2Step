@@ -356,13 +356,17 @@ class Model:
         return clean(ginter(g, self.B))
 
     def copper_image(self, L: Layer):
-        """Copper image; with --sanitize pads/exposed the pads alone (and the
-        exposed copper) on the outer layers, without the pads of undrilled vias."""
+        """Copper image; on the outer layers with --sanitize: pads alone (pads),
+        pads and planes without traces (pads-planes), pads and the copper the mask
+        leaves open (exposed); the pads of undrilled vias left out."""
         st = self.stk.stack
         mode = getattr(self.opts, "outer_copper", "all")
         if mode == "all" or L not in (st[0], st[-1]) or L.pads_fn is None:
             return self.image(L)
-        g = L.pads_fn(self.vias_drilled)
+        if mode == "planes" and L.planes_fn is not None:
+            g = union_all([L.pads_fn(self.vias_drilled), L.planes_fn()])
+        else:
+            g = L.pads_fn(self.vias_drilled)
         if mode == "exposed":
             # plus the copper the solder mask leaves open (pours, exposed traces)
             side = "top" if L is st[0] else "bottom"

@@ -58,11 +58,12 @@ pcbfab2step gui [INPUT ...] [options]                     the same in a window
 pcbfab2step info [INPUT ...]                              what was found, stackup, holes, targets
 pcbfab2step init [FOLDER]                                 config.toml with every setting
 pcbfab2step settings                                      every setting and its default
+pcbfab2step defaults [cli|gui] [--use cli|gui]            your program defaults files
 ```
 
 ```
 pcbfab2step FAB                                       FAB/PCBFab2Step/<board>.step
-pcbfab2step FAB --sanitize                            no inner layers, only exposed copper
+pcbfab2step FAB --sanitize                            inner layers merged, only exposed copper
 pcbfab2step FAB --show paste --color mask=black
 pcbfab2step FAB --export stencil-bot:step --thickness stencil=4mil --aperture-offset -1mil
 pcbfab2step FAB --export paste-bot:dxf --no-outline
@@ -130,7 +131,7 @@ what was found and used.
 ## Settings and precedence
 
 ```
-command line  >  config.toml  >  fab data  >  built-in defaults
+command line  >  config.toml  >  program defaults  >  fab data  >  built-in defaults
 ```
 
 `pcbfab2step init FOLDER` writes `config.toml` with every setting, its
@@ -147,7 +148,7 @@ any of them (`--set finish.type=ENIG`, `--set backdrill.stub=0.05`,
 | `--color ITEM=COLOR` | `board`, `copper`, `mask`, `silk`, `finish`, `plating`, `fill`, `cap`, `paste`; a name, `#RRGGBB` or `R,G,B` | `[soldermask] color`, ... |
 | `--show LIST`, `--hide LIST` | model layers: `mask`, `silk`, `finish`, `paste` (off by default), `components` | `enabled` keys, `[model] components` |
 | `--mesh LIST` | bodies written into the STEP as triangle meshes (AP242): names as for `--hide`, or `all` | `[model] mesh` |
-| `--sanitize [LEVEL]` | `outer`, `exposed` (default), `pads` | `[model] sanitize` |
+| `--sanitize [LEVEL]` | `none`, `outer`, `exposed` (a bare `--sanitize`), `pads-planes`, `pads` | `[model] sanitize` |
 | `--vias RULE` | IPC-4761 rule, `none`, `undrilled`, `drilled` | `[vias]` |
 | `--counterhole[-top\|-bottom] SPEC` | counterhole type, angle, depth | `[counterholes]` |
 | `--invert` | export the rest of the outline instead of the layer | |
@@ -157,6 +158,33 @@ any of them (`--set finish.type=ENIG`, `--set backdrill.stub=0.05`,
 The report prints the source of every thickness and of every counterhole
 type, angle and depth, so each number can be traced. Unknown keys in
 `config.toml` and unknown `--set` keys are reported (with the closest names).
+
+### Program defaults
+
+Your own starting settings, in the same format as `config.toml`: one file
+for the command line (`defaults-cli.toml`) and one for the GUI
+(`defaults-gui.toml`), in `%LOCALAPPDATA%\PCBFab2Step` on Windows
+(`~/.config/PCBFab2Step` elsewhere, or `$PCBFAB2STEP_HOME`). Both are made
+on first use with these values:
+
+| setting | command line | GUI |
+|---|---|---|
+| `[model] sanitize` | `none` | `exposed` |
+| `[silkscreen] body` | `surface` | `surface` |
+| `[silkscreen] simplify` | `0.005` | `0.005` |
+
+Everything else stays at the built-in default until you set it. Each file
+starts with `[defaults] use = "cli"` or `"gui"`: a file can hand over to the
+other, so both sides share one set (`pcbfab2step defaults cli --use gui`).
+`pcbfab2step defaults` shows where the files are. `--defaults gui`,
+`--defaults none` (built-in values) or `--defaults FILE` picks other
+defaults for one call; the GUI's command line carries `--defaults gui`, so
+a copied command does what the GUI showed.
+
+In the GUI, Defaults (next to Copy) saves what the window shows as the GUI's
+or the command line's defaults, or to a file, and loads either side's
+defaults or a file (which then shows as `--defaults FILE`). It also sets
+which file each side uses.
 
 ## Board model
 
@@ -240,7 +268,10 @@ everything gave 123 MB.
 
 ### Hiding design detail
 
-`--sanitize LEVEL` keeps what can be seen from outside:
+`--sanitize LEVEL` (or `[model] sanitize`) keeps what can be seen from
+outside; a bare `--sanitize` is `exposed`, `--sanitize none` every layer as
+designed. The program defaults set the starting level: `none` on the command
+line, `exposed` in the GUI.
 
 - `outer`: only the outer copper layers; the inner copper and all
   dielectrics become one core body, like Altium's STEP. Vias are not drilled
@@ -250,9 +281,11 @@ everything gave 123 MB.
   the full model), so a filled and capped back drill bore is closed as on the
   board. A cap under the mask cannot be seen and is left out. Tenting closes
   the vias' own mask openings as in the full model.
-- `exposed` (the default for a bare `--sanitize`): also the outer copper is
-  cut to the pads plus the copper the solder mask leaves open; a side without
-  solder mask keeps all its copper.
+- `exposed`: also the outer copper is cut to the pads plus the
+  copper the solder mask leaves open; a side without solder mask keeps all
+  its copper.
+- `pads-planes`: the outer copper is the pads and the planes (pours, regions,
+  polygons: ODB++ surface features, IPC-2581 contours), without traces.
 - `pads`: the outer copper is pads only.
 
 Pads come from the data: ODB++ pad features (P records, vias by
@@ -451,8 +484,8 @@ around every pad. On a dense 6-layer board the silkscreen alone was 150 of
 |---|---|---|
 | `--sanitize` | inner layers merged into one core | 236 to 108 MB |
 | `--hide silk,...` | leaves bodies out | |
-| `silkscreen.simplify` (default 0.002 mm) | drops silkscreen points closer than 2 um to the line through their neighbours | silkscreen 150 to 30 MB |
-| `--set silkscreen.body=surface` | silkscreen as its top face only | silkscreen 4x smaller again |
+| `silkscreen.simplify` (default 0.005 mm) | drops silkscreen points closer than 5 um to the line through their neighbours | silkscreen 150 to 30 MB at 2 um |
+| `silkscreen.body` (default `surface`) | silkscreen as its top face only (`solid`: a body as thick as the ink) | silkscreen 4x smaller again |
 | `--set geometry.simplify=0.002` | the same for every layer; outlines move by up to 2 um | 108 to 91 MB (sanitized) |
 
 ## Viewer and GUI
@@ -566,6 +599,15 @@ tools/
 
 The version continues the single-file `odb2step` (1.0.0 to 1.1.0, ODB++ only).
 
+- 2.7.0: program defaults: `defaults-cli.toml` and `defaults-gui.toml` with
+  your starting settings (the command line unsanitized, the GUI sanitized,
+  the silkscreen a 5 um simplified surface), each able to use the other's;
+  `--defaults`, `pcbfab2step defaults`; Defaults in the GUI saves and loads
+  them. The built-in defaults are back to the plain model (sanitize none,
+  silkscreen solid, 2 um).
+- 2.6.0: new defaults: the model is sanitized (`exposed`; `--sanitize none`
+  for the full model), the silkscreen is a surface simplified by 5 um.
+  `--sanitize pads-planes`: outer copper as pads and planes, no traces.
 - 2.5.0: `--mesh` and `[model] mesh`: bodies written into the STEP as
   triangle meshes (AP242). A cut that ends inside a layer (back drill, the
   drill under a countersink, a counterbore floor) is a blind hole in that

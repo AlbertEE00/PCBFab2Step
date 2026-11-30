@@ -18,6 +18,7 @@ def test_template_parses_and_defers_to_fab_data():
     o = resolve(SimpleNamespace(), cfg)
     assert o.mask_thickness is None and o.board_thickness is None and o.plating_thickness is None
     assert o.via_fill is None and o.use_sources in (None, "auto") and o.sanitize == "none"
+    assert o.silk_body == "solid" and o.silk_simplify == 0.002
     assert o.stencil_thickness == 0.1 and o.aperture_offset == 0.0
     assert o.counterhole["top"] == {"type": None, "angle": None, "depth": None}
     assert o.sources.get("mask_thickness") is None
