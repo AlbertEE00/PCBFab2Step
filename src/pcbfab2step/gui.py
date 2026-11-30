@@ -29,6 +29,7 @@ from typing import Dict, List, Optional
 
 from . import __version__
 from . import options as O
+from .config import ConfigError
 from .common import Log
 from .pipeline import Job, Session
 from .view import WebApp, have_webview, page, serve, window
@@ -100,6 +101,17 @@ class Gui(WebApp):
             return self.json(dict(paths=self.pick(req.get("mode", "folder"), req.get("path") or "",
                                                   req.get("types") or [])))
 
+        @self.route("GET", "/api/defaults")
+        def defaults_info(req, q):
+            return self.json(self.defaults_info())
+
+        @self.route("POST", "/api/defaults")
+        def defaults_act(req, q):
+            try:
+                return self.json(self.defaults_act(req))
+            except (ConfigError, OSError, SystemExit) as exc:
+                return self.json(dict(error=str(exc)))
+
         @self.route("POST", "/api/open")
         def open_(req, q):
             return self.json(dict(ok=open_path(req.get("path", ""))))
@@ -162,6 +174,14 @@ class Gui(WebApp):
         not the export settings for the model."""
         skip = VIEW_ONLY if export else VIEW_ONLY | set(O.EXPORT_ONLY) | {"stencil_thickness"}
         values = {k: v for k, v in (req.get("values") or {}).items() if k not in skip}
+        # the program defaults under the state: which file, and when it last changed
+        from . import defaults as D
+        cur = (req.get("values") or {}).get("defaults") or "gui"
+        try:
+            dpath = D.read(cur)[2] if cur in D.PROFILES else cur
+            values["_defaults"] = [dpath, os.path.getmtime(dpath) if dpath and os.path.isfile(dpath) else 0]
+        except Exception:
+            values["_defaults"] = [cur, 0]
         # a finish that colours the copper is built into it: leaving it out rebuilds the copper
         from .pipeline import canon
         hb = (req.get("values") or {}).get("hide_bodies") or []
@@ -269,6 +289,62 @@ class Gui(WebApp):
 
     # ------------------------------------------------------------------
     # the window
+
+    # ------------------------------------------------------------------
+    # program defaults
+
+    def defaults_info(self) -> dict:
+        from . import defaults as D
+        out = {}
+        for prof in D.PROFILES:
+            out[prof] = dict(path=D.ensure(prof) or D.path_of(prof), use=D.use_of(prof))
+        return out
+
+    def defaults_act(self, req) -> dict:
+        """save: the GUI's settings (its defaults plus what it changes) into the
+        GUI's or the command line's defaults file, or a file; load: a file's
+        settings as the GUI's values; use: point a side at a file."""
+        from . import defaults as D
+        from .config import ConfigError, _deep_merge, load_config
+        act, target = req.get("action"), req.get("target")
+        values = req.get("values") or {}
+        if act == "use":
+            D.set_use(req["profile"], req["use"])
+            return dict(ok=True, info=self.defaults_info())
+        if act == "save":
+            cur = values.get("defaults") or "gui"            # the defaults this state sits on
+            if cur in D.PROFILES:
+                base = D.read(cur)[0]
+            else:
+                base = load_config(cur) if cur != "none" and os.path.isfile(cur) else {}
+            old, mine = D.values_of(base), O.settings_of(values)
+            merged = _deep_merge(old, mine)
+            for sec, key in (("model", "hide"), ("model", "mesh"), ("vias", "rules"),
+                             ("counterholes", "counterbore_rules"), ("counterholes", "countersink_rules")):
+                lst = [*((old.get(sec) or {}).get(key) or []), *((mine.get(sec) or {}).get(key) or [])]
+                if lst:
+                    merged.setdefault(sec, {})[key] = list(dict.fromkeys(lst))
+            if target in D.PROFILES:
+                path = D.read(target)[2] or D.path_of(target)
+                prof = "cli" if path.endswith(D.NAMES["cli"]) else "gui"
+                use = D.use_of(prof)
+            else:
+                path, prof, use = req.get("path") or "", "gui", None
+                if not path:
+                    raise ConfigError("Save defaults: no file given")
+            D.write(path, prof, merged, use)
+            return dict(ok=True, path=path, info=self.defaults_info())
+        if act == "load":
+            if target == "gui":
+                return dict(ok=True, values={}, info=self.defaults_info())      # back to the GUI's own
+            if target == "cli":
+                return dict(ok=True, values={"defaults": "cli"}, info=self.defaults_info())
+            path = req.get("path") or ""
+            if not os.path.isfile(path):
+                raise ConfigError(f"Load defaults: no file {path}")
+            load_config(path)                                                    # a bad file fails here
+            return dict(ok=True, values={"defaults": path}, path=path, info=self.defaults_info())
+        raise ConfigError(f"defaults: unknown action {act}")
 
     def pick(self, mode: str, path: str, types: List[str]) -> List[str]:
         if self.window is None:

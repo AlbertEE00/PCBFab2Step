@@ -106,7 +106,7 @@ def _gui_type(attr: str):
         return FLAGS[attr][0], FLAGS[attr][3]
     sec, key, kind, builtin, tmpl, help_ = SETTING[attr]
     if attr == "sanitize":
-        return "choice", ("outer", "exposed", "pads")
+        return "choice", ("outer", "exposed", "pads-planes", "pads")
     if attr in SHOW:
         return "switch", ()
     if kind == "bool":
@@ -149,7 +149,7 @@ def flag_hint(attr: str) -> str:
         return f"--show {attr} / --hide {attr}"
     if attr in COUNTERHOLE_FLAG:
         return f"{COUNTERHOLE_FLAG[attr]} type=bore|sink,angle=DEG,depth=SIZE"
-    hints = {"sanitize": "--sanitize outer|exposed|pads", "use_sources": "--sources LIST", "config": "--config FILE",
+    hints = {"sanitize": "--sanitize none|outer|exposed|pads-planes|pads", "use_sources": "--sources LIST", "config": "--config FILE",
              "format": "--format step|glb|gltf|obj|fbx|stl|ply|3mf",
              "hide_bodies": "--hide silk-bot,solder-top,copper-2,components-top,U1,...",
              "mesh_bodies": "--mesh silk,solder-top,components-bot,...",
@@ -176,7 +176,8 @@ def option_model() -> dict:
     for gid, title, switch, attrs in GROUPS:
         sw = None
         if switch == "sanitize":
-            sw = dict(id="sanitize", on="exposed", off=None, default=False, flag=flag_hint("sanitize"),
+            sw = dict(id="sanitize", on="exposed", off=None, default=SETTING["sanitize"][3] != "none",
+                      flag=flag_hint("sanitize"),
                       help=SETTING["sanitize"][5])
         elif switch:
             sw = dict(id=switch, on=True, off=False, default=bool(SETTING[switch][3]), flag=flag_hint(switch),
@@ -215,8 +216,6 @@ def _flags(attr: str, v, export: bool) -> List[str]:
     if attr in THICK_ITEM:
         return ["--thickness", f"{THICK_ITEM[attr]}={v}"]
     if attr == "sanitize":
-        if v == "none":                           # off, over a config.toml that turns it on
-            return ["--set", "model.sanitize=none"]
         return ["--sanitize", str(v)] if v else []
     if attr == "use_sources":
         return ["--sources", str(v)]
@@ -281,6 +280,7 @@ def build_argv(inputs: List[str], output: Optional[str], values: Dict[str, objec
         if v is None or v == "" or (isinstance(v, (list, tuple)) and not v):
             continue
         argv += _flags(attr, v, bool(export))
+    argv += ["--defaults", str(values.get("defaults") or "gui")]      # the GUI's own program defaults
     return argv
 
 
@@ -327,6 +327,40 @@ def display_value(kind, v) -> str:
 # command line -> state
 # --------------------------------------------------------------------------
 
+def settings_of(values: Dict[str, object]) -> dict:
+    """The config.toml settings ({section: {key: value}}) a GUI state sets
+    over its defaults: what Save defaults writes."""
+    from .cli import build_parser, join_counterhole_args, settings_from_args
+    from .config import parse_counterhole_spec
+    argv = [a for a in build_argv(["X"], None, dict(values, defaults="none")) if a != "X"]
+    args = build_parser().parse_args(join_counterhole_args(["X"] + argv))
+    c = settings_from_args(args)
+    out: Dict[str, dict] = {}
+    for attr, (sec, key, kind, builtin, tmpl, help_) in SETTING.items():
+        v = getattr(c, attr, None)
+        if v is None or v == [] or attr == "output":
+            continue
+        if kind in ("mm", "float", "int") and isinstance(v, str):
+            try:
+                v = float(v) if kind != "int" else int(v)
+            except ValueError:
+                pass
+        if isinstance(v, str) and v.lower() in ("true", "false") and kind == "bool":
+            v = v.lower() == "true"
+        out.setdefault(sec, {})[key] = list(v) if isinstance(v, (list, tuple)) else v
+    for item in c.layer_thickness or []:
+        k, _, v = item.partition("=")
+        out.setdefault("stackup", {}).setdefault("layers", {})[k.strip()] = v.strip()
+    for attr, sub in (("counterhole", None), ("counterhole_top", "top"), ("counterhole_bottom", "bottom")):
+        for spec in getattr(c, attr, None) or []:
+            fields = parse_counterhole_spec(spec)
+            tgt = out.setdefault("counterholes", {})
+            if sub:
+                tgt = tgt.setdefault(sub, {})
+            tgt.update({k: v for k, v in fields.items() if v is not None})
+    return out
+
+
 def parse_argv(argv: List[str]) -> dict:
     """{inputs, output, values, export} of a command line (raises SystemExit
     with the message on a bad one, as the command line would)."""
@@ -372,5 +406,7 @@ def parse_argv(argv: List[str]) -> dict:
         values["outline"] = "with" if args.outline else "without"
     if getattr(args, "format", None):
         values["format"] = args.format
+    if getattr(args, "defaults", None) and args.defaults != "gui":
+        values["defaults"] = args.defaults
     return dict(inputs=list(args.inputs), output=args.output, values=values, export=args.export,
                 view=getattr(args, "view", None))

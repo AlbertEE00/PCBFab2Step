@@ -174,9 +174,17 @@ class Job:
             label = os.path.basename(srcs.config)
             for w in check_config(cfg, label):
                 warn(w)
+        from . import defaults as D
+        try:
+            base, base_label = D.load(getattr(args, "defaults", None))
+        except ConfigError as exc:
+            raise SystemExit(str(exc))
+        if base:
+            for w in check_config(base, base_label):
+                warn(w)
         cli = settings_from_args(args)
         try:
-            opts = resolve(cli, cfg, label)
+            opts = resolve(cli, cfg, label, base, base_label)
             opts.via_rules = [parse_via_rule(s) for s in opts.via_protection]
         except (ConfigError, ValueError) as exc:
             raise SystemExit(str(exc))
@@ -186,7 +194,7 @@ class Job:
             parse_size_rule(spec, "countersink")
         opts.list = mode == "info"
         opts.external_only = opts.sanitize != "none"
-        opts.outer_copper = {"exposed": "exposed", "pads": "pads"}.get(opts.sanitize, "all")
+        opts.outer_copper = {"exposed": "exposed", "pads-planes": "planes", "pads": "pads"}.get(opts.sanitize, "all")
         opts.vias = cli.vias_drilled
         opts.show_bodies = list(getattr(cli, "show_bodies", []) or [])
         opts.export_outline = getattr(args, "outline", None)

@@ -242,3 +242,17 @@ def opts():
     o = resolve(SimpleNamespace(), None)
     o.via_rules = []
     return o
+
+
+@pytest.fixture(autouse=True)
+def _no_program_defaults(request, monkeypatch, tmp_path_factory):
+    """No test reads the user's program defaults: they live in a temporary
+    folder, and are off (built-in values) unless a test is marked
+    real_defaults."""
+    monkeypatch.setenv("PCBFAB2STEP_HOME", str(tmp_path_factory.mktemp("home")))
+    if not request.node.get_closest_marker("real_defaults"):
+        monkeypatch.setenv("PCBFAB2STEP_DEFAULTS", "none")
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_defaults: read the program defaults files (made in a temporary folder)")
