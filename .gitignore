@@ -16,3 +16,6 @@ dist/
 *.stp
 *.svg
 FAB/
+
+# local example fab data (never committed)
+exampls/
